@@ -115,6 +115,7 @@ but they are a backstop, not a plan.
 4. Call counters and revocation
 5. Demo: an agent blocked when it tries to spend $600 on a $500 slip; publish 0.1.0 to PyPI
 6. First real user: the MCP server behind [Dakota's AI resume](https://github.com/dakotaradigan/AI_Resume)
+7. Agent identity via [WAG](https://claude.com/blog/workload-authorization-grant): bind a slip to a WAG-verified agent, so WAG says *who* the agent is and mcp-scope says *what it may do*. A stolen slip is useless without the matching identity.
 
 ## Related work
 
