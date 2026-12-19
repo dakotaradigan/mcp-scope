@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-scope"
+version = "0.0.1"
+description = "Signed, scoped, expiring permission slips for MCP tool calls, built on Biscuit tokens."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Dakota Radigan" }]
+keywords = ["mcp", "authorization", "biscuit", "ai-agents", "capabilities", "delegation"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+dependencies = ["biscuit-python>=0.4,<0.5"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+mcp-scope = "mcp_scope.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/dakotaradigan/mcp-scope"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_scope"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "C4", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["mcp_scope", "conftest"]

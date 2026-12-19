@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+# Never commit keys or secrets
+*.key
+*.pem
+.env
+.env.*
+mcp-scope-private*
