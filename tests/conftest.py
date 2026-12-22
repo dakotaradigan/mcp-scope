@@ -1,9 +1,11 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-import biscuit_auth as bsc
 import pytest
 
-from mcp_scope import SigningKeys
+from mcp_scope import Scope, SigningKeys, Verifier, mint
+
+SERVER = "https://travel.example/mcp"
+NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -12,16 +14,16 @@ def keys() -> SigningKeys:
     return SigningKeys.generate()
 
 
-def authorize(slip: str, public_key, tool: str, args: dict | None = None, now=None) -> bool:
-    """Minimal stand-in for the milestone 2 verifier, to test slip semantics."""
-    token = bsc.Biscuit.from_base64(slip, public_key)
-    az = bsc.AuthorizerBuilder("allow if true;")
-    az.add_fact(bsc.Fact("tool({t})", {"t": tool}))
-    az.add_fact(bsc.Fact("time({n})", {"n": now or datetime.now(timezone.utc)}))
-    for k, v in (args or {}).items():
-        az.add_fact(bsc.Fact("arg({k}, {v})", {"k": k, "v": v}))
-    try:
-        az.build(token).authorize()
-        return True
-    except bsc.AuthorizationError:
-        return False
+def make_slip(keys: SigningKeys, **kw) -> str:
+    base = {
+        "tools": ("analyze_fit",),
+        "expires": NOW + timedelta(days=1),
+        "issuer": "dakota",
+        "server": SERVER,
+    }
+    base.update(kw)
+    return mint(Scope(**base), keys.private_key)
+
+
+def make_verifier(keys: SigningKeys, now: datetime = NOW, **kw) -> Verifier:
+    return Verifier(keys.public_key, kw.pop("server", SERVER), clock=lambda: now, **kw)

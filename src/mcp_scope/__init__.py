@@ -9,15 +9,19 @@ from .keys import (
     public_key_from_text,
 )
 from .slip import ArgCap, Scope, SlipError, SlipSummary, describe, mint, resolve_expiry
+from .verify import Decision, SlipInfo, SlipRejected, Verifier
 
-__version__ = "0.0.1"
+__version__ = "0.1.0.dev0"
 
 __all__ = [
     "ArgCap",
+    "Decision",
     "KeyFormatError",
     "Scope",
     "SigningKeys",
     "SlipError",
+    "SlipInfo",
+    "SlipRejected",
     "SlipSummary",
     "__version__",
     "describe",
@@ -27,4 +31,5 @@ __all__ = [
     "private_key_from_text",
     "public_key_from_text",
     "resolve_expiry",
+    "Verifier",
 ]

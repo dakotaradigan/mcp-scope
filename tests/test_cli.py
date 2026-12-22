@@ -1,7 +1,8 @@
+from mcp_scope import SigningKeys
 from mcp_scope.cli import main
 
 
-def test_keygen_grant_inspect(capsys, tmp_path, monkeypatch):
+def test_keygen_grant_inspect(capsys, tmp_path):
     key_file = tmp_path / "issuer.key"
     assert main(["keygen", "--out", str(key_file)]) == 0
     public_key = capsys.readouterr().out.strip()
@@ -17,10 +18,12 @@ def test_keygen_grant_inspect(capsys, tmp_path, monkeypatch):
                 "dakota",
                 "--for",
                 "acme",
+                "--server",
+                "https://resume.example/mcp",
                 "--ttl",
                 "7d",
-                "--max-calls",
-                "20",
+                "--cap",
+                "analyze_fit.pages=1..3",
                 "--key-file",
                 str(key_file),
             ]
@@ -31,7 +34,9 @@ def test_keygen_grant_inspect(capsys, tmp_path, monkeypatch):
 
     assert main(["inspect", slip, "--public-key", public_key]) == 0
     out = capsys.readouterr().out
-    assert "Signature: verified" in out and "For acme" in out and "At most 20 calls" in out
+    assert "Signature: verified" in out and "For acme" in out
+    assert "Only on server https://resume.example/mcp" in out
+    assert "analyze_fit: pages from 1 to 3" in out
 
 
 def test_keygen_stdout_prints_both(capsys):
@@ -42,13 +47,14 @@ def test_keygen_stdout_prints_both(capsys):
 
 def test_grant_without_key_is_a_clean_error(capsys, monkeypatch):
     monkeypatch.delenv("MCP_SCOPE_PRIVATE_KEY", raising=False)
-    assert main(["grant", "--tool", "x", "--issuer", "d"]) == 2
+    assert main(["grant", "--tool", "x", "--issuer", "d", "--server", "s"]) == 2
     assert "no private key" in capsys.readouterr().err
 
 
-def test_bad_cap_is_a_clean_error(capsys, monkeypatch):
-    from mcp_scope import SigningKeys
-
+def test_bad_cap_and_long_ttl_are_clean_errors(capsys, monkeypatch):
     monkeypatch.setenv("MCP_SCOPE_PRIVATE_KEY", SigningKeys.generate().private_text())
-    assert main(["grant", "--tool", "x", "--issuer", "d", "--cap", "nope"]) == 2
-    assert "TOOL.ARG=NUMBER" in capsys.readouterr().err
+    base = ["grant", "--tool", "x", "--issuer", "d", "--server", "s"]
+    assert main([*base, "--cap", "nope"]) == 2
+    assert "TOOL.ARG=MAX" in capsys.readouterr().err
+    assert main([*base, "--ttl", "60d"]) == 2
+    assert "30 days" in capsys.readouterr().err
