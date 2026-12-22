@@ -22,8 +22,8 @@ BLOCKED cancel_all_bookings({})
 ```
 
 > Status: **pre-alpha.** The per-call check works with the official Python
-> MCP SDK (1.x `FastMCP` and 2.x `MCPServer`). Hand-offs between agents, call
-> counting and revocation lists are next. See [Roadmap](#roadmap).
+> MCP SDK (1.x `FastMCP` and 2.x `MCPServer`). A record of every slip, live
+> cancel and a separate slip desk are next. See [Roadmap](#roadmap).
 
 ## Add it to your server
 
@@ -45,7 +45,11 @@ protect(mcp, verifier)  # the one line that guards every tool
 - For a local (stdio) server, skip `slip_auth` and pass
   `protect(mcp, verifier, slip_source=lambda: os.environ["MCP_SCOPE_SLIP"])`.
 - To keep serving callers without a slip (for example a public demo), pass
-  `allow_anonymous=True`. A slip that is present but bad is still denied.
+  `allow_anonymous=True` and leave out `slip_auth`, which turns away callers
+  without a slip. A slip that is present but bad is still denied.
+- To cancel a slip, pass its ID: `Verifier(..., revoked=["4f1d0c9be2a87356"])`.
+  The ID is the `slip_id` in the audit log and the `Slip ID` in
+  `mcp-scope inspect`. An entry that is not a slip ID stops the server at startup.
 
 ## Make a slip
 
@@ -71,6 +75,7 @@ mcp-scope inspect "$(cat slip.txt)" --public-key "$(cat public.key)"
 
 ```text
 Signature: verified
+Slip ID: 4f1d0c9be2a87356
 
 Original slip:
   - Approved by dakota
@@ -132,12 +137,14 @@ Never put the private key on the MCP server. Never commit it.
 1. ✅ Package, CLI (`keygen`, `grant`, `inspect`), CI
 2. ✅ Per-call check and one-line add-on for the Python MCP SDK; server binding; argument ranges; the $600 demo
 3. Publish 0.1.0 to PyPI
-4. `narrow`: hand a smaller slip to another agent, with the full chain in the audit log
-5. Call counting (a narrowed slip counts against its parent's total) and revocation lists
+4. Records and live cancel: a list of every slip made, cancel without a restart, key rotation, and a refusal to start if the private key is on the server
+5. Slip desk: a separate service that checks who the agent is (through [WAG](https://claude.com/blog/workload-authorization-grant) or a sign-in service such as Okta), then signs a short-lived slip and records it. The signing key lives only there.
 6. First real user: the MCP server behind [Dakota's AI resume](https://github.com/dakotaradigan/AI_Resume)
-7. Agent identity via [WAG](https://claude.com/blog/workload-authorization-grant): bind a slip to a WAG-verified agent, so WAG says *who* the agent is and mcp-scope says *what it may do*. A stolen slip is then useless without the matching identity.
+7. `narrow`: hand a smaller slip to another agent, with the full chain in the audit log
+8. Call counting (a narrowed slip counts against its parent's total)
+9. Bind each slip to its holder, so a stolen slip is useless on its own
 
-Until milestone 7, a slip is a bearer token: whoever holds it can use it
+Until milestone 9, a slip is a bearer token: whoever holds it can use it
 until it expires. Keep slips short-lived and send them only over HTTPS.
 
 ## Related work

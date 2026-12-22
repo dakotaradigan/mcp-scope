@@ -1,4 +1,4 @@
-from mcp_scope import SigningKeys
+from mcp_scope import SigningKeys, describe
 from mcp_scope.cli import main
 
 
@@ -37,6 +37,8 @@ def test_keygen_grant_inspect(capsys, tmp_path):
     assert "Signature: verified" in out and "For acme" in out
     assert "Only on server https://resume.example/mcp" in out
     assert "analyze_fit: pages from 1 to 3" in out
+    slip_id = describe(slip).revocation_ids[0][:16]
+    assert f"Slip ID: {slip_id}" in out
 
 
 def test_keygen_stdout_prints_both(capsys):

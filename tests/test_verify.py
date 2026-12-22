@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import biscuit_auth as bsc
+import pytest
 
 from conftest import NOW, SERVER, make_slip, make_verifier
 from mcp_scope import ArgCap, SigningKeys, SlipRejected, describe
@@ -79,6 +80,25 @@ def test_revoked(keys):
     rid = describe(slip, keys.public_key).revocation_ids[0]
     d = make_verifier(keys, revoked=[rid]).check(slip, "analyze_fit")
     assert not d.allowed and d.reason == "slip has been revoked"
+
+
+def test_revoked_by_the_short_id_shown_in_the_audit_log(keys):
+    slip, other = make_slip(keys), make_slip(keys)
+    short = make_verifier(keys).inspect(slip).slip_id
+    v = make_verifier(keys, revoked=[f" {short.upper()}\n"])  # as pasted from a log
+    assert v.check(slip, "analyze_fit").reason == "slip has been revoked"
+    assert v.check(other, "analyze_fit").allowed
+
+
+@pytest.mark.parametrize("bad", ["", "acme-recruiter", "abc123", "zz" * 8])
+def test_a_revoked_entry_that_can_never_match_is_an_error(keys, bad):
+    with pytest.raises(ValueError, match="slip id"):
+        make_verifier(keys, revoked=[bad])
+
+
+def test_revoked_must_be_a_list_not_one_string(keys):
+    with pytest.raises(TypeError, match="list"):
+        make_verifier(keys, revoked="0123456789abcdef")
 
 
 def test_attenuated_block_can_only_narrow(keys):

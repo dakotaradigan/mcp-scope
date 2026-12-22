@@ -27,9 +27,11 @@ import biscuit_auth as bsc
 
 FORMAT_VERSION = 2
 DEFAULT_TTL = timedelta(hours=24)
-# Kept short on purpose: until a slip is bound to a verified agent identity
-# (WAG, milestone 7), a stolen slip works for whoever holds it until it expires.
+# Kept short on purpose: until a slip is bound to its holder (see the roadmap in
+# the README), a stolen slip works for whoever holds it until it expires.
 MAX_TTL = timedelta(days=30)
+# How much of a slip's first revocation id is shown to people: 64 bits.
+SLIP_ID_LENGTH = 16
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.:\-/@]{1,128}$")
 _SERVER_RE = re.compile(r"^[A-Za-z0-9_.:\-/@%?=&~+]{1,512}$")
@@ -216,7 +218,8 @@ class SlipSummary:
         out = [
             "Signature: verified"
             if self.verified
-            else "Signature: NOT checked (no public key given)"
+            else "Signature: NOT checked (no public key given)",
+            f"Slip ID: {self.revocation_ids[0][:SLIP_ID_LENGTH]}",
         ]
         for i, lines in enumerate(self.blocks):
             out.append("\nOriginal slip:" if i == 0 else f"\nNarrowed, step {i}:")
