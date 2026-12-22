@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mcp-scope"
-version = "0.0.1"
+version = "0.1.0.dev0"
 description = "Signed, scoped, expiring permission slips for MCP tool calls, built on Biscuit tokens."
 readme = "README.md"
 license = "MIT"
@@ -21,7 +21,8 @@ classifiers = [
 dependencies = ["biscuit-python>=0.4,<0.5"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+mcp = ["mcp>=1.10"]
+dev = ["pytest>=8", "ruff>=0.6", "mcp>=1.10", "anyio>=4", "httpx>=0.27"]
 
 [project.scripts]
 mcp-scope = "mcp_scope.cli:main"

@@ -24,6 +24,19 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q
+      - run: python examples/flight_demo.py
+
+  mcp-v1:
+    # The official SDK's 1.x line (FastMCP) is still widely deployed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]' 'mcp>=1.28,<2'
+      - run: pytest -q
+      - run: python examples/flight_demo.py
 
   secret-scan:
     runs-on: ubuntu-latest

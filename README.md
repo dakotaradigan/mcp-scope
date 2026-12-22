@@ -1,28 +1,86 @@
 # mcp-scope
 
-**Signed permission slips for MCP tool calls.**
+**Permission slips for AI agents on your MCP server.**
 
-Give an AI agent a slip that says exactly what it may do on your MCP server:
-which tools, how many calls, argument limits, until when, and who approved it.
-The server checks the slip before every tool call and blocks anything outside it.
+Give an agent a signed slip that says exactly what it may do: which tools,
+which argument ranges, on which server, until when, and who approved it.
+Your MCP server checks the slip on every tool call and blocks anything
+outside it.
 
 ```text
-$ mcp-scope inspect "$SLIP" --public-key "$PUB"
+$ python examples/flight_demo.py
+Tools the agent can see: book_flight
+
+OK      book_flight({'destination': 'Denver', 'amount': 420})
+        -> Booked a flight to Denver for $420.
+BLOCKED book_flight({'destination': 'Tokyo', 'amount': 600})
+        -> mcp-scope blocked this call: book_flight: amount must be between 0 and 500
+BLOCKED book_flight({'destination': 'Paris', 'amount': -600})
+        -> mcp-scope blocked this call: book_flight: amount must be between 0 and 500
+BLOCKED cancel_all_bookings({})
+        -> mcp-scope blocked this call: cancel_all_bookings is not allowed by this slip
+```
+
+> Status: **pre-alpha.** The per-call check works with the official Python
+> MCP SDK (1.x `FastMCP` and 2.x `MCPServer`). Hand-offs between agents, call
+> counting and revocation lists are next. See [Roadmap](#roadmap).
+
+## Add it to your server
+
+```python
+from mcp_scope import Verifier, load_public_key
+from mcp_scope.server import protect, slip_auth
+
+verifier = Verifier(load_public_key(), server="https://travel.example/mcp")
+
+mcp = MCPServer("travel", **slip_auth(verifier))  # FastMCP(...) on mcp 1.x
+protect(mcp, verifier)  # the one line that guards every tool
+```
+
+- `slip_auth` makes the SDK reject a missing, forged, expired or wrong-server
+  slip with HTTP 401 before any tool runs. Agents send the slip as a bearer token.
+- `protect` checks each `tools/call` against the slip and hides tools the
+  slip cannot call from `tools/list`. Each decision is written to the
+  `mcp_scope.audit` logger as one JSON line.
+- For a local (stdio) server, skip `slip_auth` and pass
+  `protect(mcp, verifier, slip_source=lambda: os.environ["MCP_SCOPE_SLIP"])`.
+- To keep serving callers without a slip (for example a public demo), pass
+  `allow_anonymous=True`. A slip that is present but bad is still denied.
+
+## Make a slip
+
+```bash
+pip install "mcp-scope[mcp]"   # not on PyPI yet; for now:
+pip install "mcp-scope[mcp] @ git+https://github.com/dakotaradigan/mcp-scope"
+
+# 1. Make a key pair. The private key signs slips; keep it secret.
+#    The public key goes to your server as MCP_SCOPE_PUBLIC_KEY.
+mcp-scope keygen --out issuer.key > public.key
+
+# 2. Sign a slip for one agent, on one server.
+mcp-scope grant \
+  --tool book_flight --tool search_flights \
+  --cap book_flight.amount=500 \
+  --server https://travel.example/mcp \
+  --issuer dakota --for travel-agent \
+  --ttl 12h --key-file issuer.key > slip.txt
+
+# 3. Read it back, with the signature checked.
+mcp-scope inspect "$(cat slip.txt)" --public-key "$(cat public.key)"
+```
+
+```text
 Signature: verified
 
 Original slip:
   - Approved by dakota
-  - Issued 2026-12-19T06:49:58Z
+  - Issued 2026-12-22T04:43:33Z
+  - Only on server https://travel.example/mcp
   - For travel-agent
-  - At most 5 calls
   - Tools: book_flight, search_flights
-  - Expires 2027-01-31T23:59:59Z
-  - book_flight: amount at most 500
+  - Expires 2026-12-22T16:43:33Z
+  - book_flight: amount from 0 to 500
 ```
-
-> Status: **pre-alpha (milestone 1 of 6).** Slips can be made and read today.
-> The MCP server add-on, hand-offs between agents, call counters and revocation
-> are next. See [Roadmap](#roadmap). Do not use in production yet.
 
 ## Why
 
@@ -30,54 +88,14 @@ MCP's OAuth sign-in answers *who is this user?* It does not answer *what may
 this agent do right now?* A token usually grants everything the user can do
 until it expires. mcp-scope adds the missing layer:
 
-- **Least privilege.** A slip names its tools and limits. Everything else is denied.
-- **Short-lived by default.** 24 hours unless you say otherwise, never more than a year.
-- **Safe hand-offs** *(milestone 3)*. An agent can pass a *smaller* slip to a
-  sub-agent, offline. It can never make one bigger.
-- **An audit trail** *(milestone 3)*. Each call is logged with its full chain:
-  "B did this, because A allowed it, because Dakota allowed A."
+- **Least privilege.** A slip names its tools and argument ranges. Everything else is denied.
+- **One server only.** A slip names the server it is for. Other servers refuse it, even if they trust the same key.
+- **Short-lived.** 24 hours by default, 30 days at most.
+- **Fail closed.** A missing argument, an odd value, a forged slip, an
+  unknown rule: all mean no.
 
 It is built on [Biscuit](https://www.biscuitsec.org/), a mature token format
 with offline attenuation. mcp-scope does not invent its own crypto.
-
-## Quickstart
-
-```bash
-pip install mcp-scope   # not on PyPI yet; for now: pip install git+https://github.com/dakotaradigan/mcp-scope
-
-# 1. Make a key pair. The private key signs slips; keep it secret.
-mcp-scope keygen --out issuer.key > public.key
-
-# 2. Sign a slip.
-mcp-scope grant \
-  --tool book_flight --tool search_flights \
-  --issuer dakota --for travel-agent \
-  --until 2027-01-31 --max-calls 5 \
-  --cap book_flight.amount=500 \
-  --key-file issuer.key > slip.txt
-
-# 3. Read it back, with the signature checked.
-mcp-scope inspect "$(cat slip.txt)" --public-key "$(cat public.key)"
-```
-
-### From Python
-
-```python
-from datetime import timedelta
-from mcp_scope import ArgCap, Scope, SigningKeys, mint, resolve_expiry
-
-keys = SigningKeys.generate()
-slip = mint(
-    Scope(
-        tools=("book_flight",),
-        expires=resolve_expiry(ttl=timedelta(hours=12)),
-        issuer="dakota",
-        subject="travel-agent",
-        caps=(ArgCap("book_flight", "amount", 500),),
-    ),
-    keys.private_key,
-)
-```
 
 ## How a slip works
 
@@ -85,14 +103,17 @@ A slip is a Biscuit token. Its first block is signed by your private key and
 holds Datalog checks such as:
 
 ```datalog
+check if server($s), $s == "https://travel.example/mcp";
 check if tool($t), {"book_flight", "search_flights"}.contains($t);
-check if time($now), $now <= 2027-01-31T23:59:59Z;
-check if tool($t), $t != "book_flight" or arg("amount", $v), $v <= 500;
+check if time($now), $now <= 2026-12-22T16:43:33Z;
+check if tool($t), $t != "book_flight" or listing(true)
+      or arg("amount", $v), $v >= 0, $v <= 500;
 ```
 
-At call time the server adds facts about the call (`tool("book_flight")`,
-`arg("amount", 600)`, the current time) and runs the checks. One failed check
-blocks the call. A capped argument that is missing also blocks the call.
+At call time the server adds facts about the call (`server(...)`,
+`tool("book_flight")`, `arg("amount", 600)`, the current time) and runs the
+checks. One failed check blocks the call. Only whole-number arguments become
+facts, so a capped argument sent as text, a decimal or `true` is blocked.
 
 All values are passed to Datalog as bound parameters, so a tool or agent name
 cannot inject rules.
@@ -104,18 +125,20 @@ cannot inject rules.
 | Private | `ed25519-private/<hex>` | Only with the issuer: a `0600` file or `MCP_SCOPE_PRIVATE_KEY` in a secrets manager |
 | Public | `ed25519/<hex>` | Your MCP server config (`MCP_SCOPE_PUBLIC_KEY`). Safe to share. |
 
-Never commit a private key. This repo's `.gitignore` and CI secret scan help,
-but they are a backstop, not a plan.
+Never put the private key on the MCP server. Never commit it.
 
 ## Roadmap
 
 1. ✅ Package, CLI (`keygen`, `grant`, `inspect`), CI
-2. Verifier and a one-line add-on for FastMCP servers (tool, expiry and argument checks; `tools/list` filtered to allowed tools)
-3. `narrow` (hand a smaller slip to another agent) and the delegation chain in the audit log
-4. Call counters and revocation
-5. Demo: an agent blocked when it tries to spend $600 on a $500 slip; publish 0.1.0 to PyPI
+2. ✅ Per-call check and one-line add-on for the Python MCP SDK; server binding; argument ranges; the $600 demo
+3. Publish 0.1.0 to PyPI
+4. `narrow`: hand a smaller slip to another agent, with the full chain in the audit log
+5. Call counting (a narrowed slip counts against its parent's total) and revocation lists
 6. First real user: the MCP server behind [Dakota's AI resume](https://github.com/dakotaradigan/AI_Resume)
-7. Agent identity via [WAG](https://claude.com/blog/workload-authorization-grant): bind a slip to a WAG-verified agent, so WAG says *who* the agent is and mcp-scope says *what it may do*. A stolen slip is useless without the matching identity.
+7. Agent identity via [WAG](https://claude.com/blog/workload-authorization-grant): bind a slip to a WAG-verified agent, so WAG says *who* the agent is and mcp-scope says *what it may do*. A stolen slip is then useless without the matching identity.
+
+Until milestone 7, a slip is a bearer token: whoever holds it can use it
+until it expires. Keep slips short-lived and send them only over HTTPS.
 
 ## Related work
 
@@ -129,6 +152,7 @@ but they are a backstop, not a plan.
 pip install -e '.[dev]'
 pytest
 ruff check . && ruff format --check .
+python examples/flight_demo.py
 ```
 
 ## License

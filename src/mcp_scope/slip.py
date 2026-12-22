@@ -1,14 +1,17 @@
-"""Permission slips: what an agent may do, until when, and who said so.
+"""Permission slips: what an agent may do, on which server, until when, and who said so.
 
 A slip is a Biscuit token. Its first block (the authority block) is signed by
 the issuer's private key. It holds:
 
-* facts that describe the slip (who issued it, who it is for, call budget);
-* checks that every tool call must pass (allowed tools, expiry, argument caps).
+* facts that describe the slip (format version, who issued it, who it is for,
+  which server it is for);
+* checks that every tool call must pass (right server, allowed tool, not
+  expired, arguments inside their ranges).
 
-At call time the server adds facts about the call, such as ``tool("ask")``,
+At call time the server adds facts about the call, such as
+``server("https://example.com/mcp")``, ``tool("ask")``,
 ``time(2026-12-19T06:00:00Z)`` and ``arg("amount", 600)``, and runs the
-checks. Any failed check blocks the call.
+checks. Any failed check blocks the call. See :mod:`mcp_scope.verify`.
 
 Every value goes into Datalog as a bound parameter, never by string pasting,
 so a tool or subject name cannot inject extra rules.
@@ -22,11 +25,14 @@ from datetime import datetime, timedelta, timezone
 
 import biscuit_auth as bsc
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 DEFAULT_TTL = timedelta(hours=24)
-MAX_TTL = timedelta(days=365)
+# Kept short on purpose: until a slip is bound to a verified agent identity
+# (WAG, milestone 7), a stolen slip works for whoever holds it until it expires.
+MAX_TTL = timedelta(days=30)
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.:\-/@]{1,128}$")
+_SERVER_RE = re.compile(r"^[A-Za-z0-9_.:\-/@%?=&~+]{1,512}$")
 
 
 class SlipError(ValueError):
@@ -35,19 +41,34 @@ class SlipError(ValueError):
 
 @dataclass(frozen=True)
 class ArgCap:
-    """An upper bound on one integer argument of one tool, e.g. book_flight.amount <= 500."""
+    """An allowed range for one integer argument of one tool.
+
+    Both ends are inclusive. A cap of ``book_flight.amount=500`` means
+    0 <= amount <= 500, so a negative amount cannot slip under the cap.
+    """
 
     tool: str
     arg: str
     max: int
+    min: int = 0
+
+    def __post_init__(self) -> None:
+        _name(self.tool, "tool")
+        _name(self.arg, "argument")
+        if self.min > self.max:
+            raise SlipError(f"cap on {self.tool}.{self.arg}: low end is above high end")
 
     @classmethod
     def parse(cls, text: str) -> ArgCap:
-        """Parse ``TOOL.ARG=N``, e.g. ``book_flight.amount=500``."""
-        m = re.fullmatch(r"\s*([^.=\s]+)\.([^=\s]+)\s*=\s*(-?\d+)\s*", text)
+        """Parse ``TOOL.ARG=MAX`` (range 0..MAX) or ``TOOL.ARG=MIN..MAX``."""
+        m = re.fullmatch(r"\s*([^.=\s]+)\.([^=\s]+)\s*=\s*(?:(-?\d+)\.\.)?(-?\d+)\s*", text)
         if not m:
-            raise SlipError(f"bad cap '{text}': use TOOL.ARG=NUMBER, e.g. book_flight.amount=500")
-        return cls(_name(m.group(1), "tool"), _name(m.group(2), "argument"), int(m.group(3)))
+            raise SlipError(
+                f"bad cap '{text}': use TOOL.ARG=MAX or TOOL.ARG=MIN..MAX, "
+                "e.g. book_flight.amount=500"
+            )
+        low = int(m.group(3)) if m.group(3) is not None else 0
+        return cls(m.group(1), m.group(2), int(m.group(4)), low)
 
 
 @dataclass(frozen=True)
@@ -57,8 +78,8 @@ class Scope:
     tools: tuple[str, ...]
     expires: datetime
     issuer: str
+    server: str
     subject: str | None = None
-    max_calls: int | None = None
     caps: tuple[ArgCap, ...] = field(default_factory=tuple)
     issued_at: datetime | None = None
 
@@ -68,12 +89,14 @@ class Scope:
         for t in self.tools:
             _name(t, "tool")
         _name(self.issuer, "issuer")
+        if not isinstance(self.server, str) or not _SERVER_RE.fullmatch(self.server):
+            raise SlipError(
+                "a slip must name the one server it is for, e.g. https://example.com/mcp"
+            )
         if self.subject is not None:
             _name(self.subject, "subject")
         if self.expires.tzinfo is None:
             raise SlipError("expiry must include a time zone")
-        if self.max_calls is not None and self.max_calls < 1:
-            raise SlipError("max calls must be 1 or more")
         for cap in self.caps:
             if cap.tool not in self.tools:
                 raise SlipError(f"cap on '{cap.tool}' but that tool is not in the slip")
@@ -94,7 +117,7 @@ def resolve_expiry(
 
     An explicit ``until`` wins, then ``ttl`` from now, then DEFAULT_TTL.
     Expiry must be in the future and no further than MAX_TTL away, so a
-    forgotten slip cannot live forever.
+    forgotten or stolen slip does not live long.
     """
     now = now or datetime.now(timezone.utc)
     if until is not None and ttl is not None:
@@ -118,22 +141,26 @@ def mint(scope: Scope, private_key: bsc.PrivateKey) -> str:
     builder.add_fact(bsc.Fact("mcp_scope({v})", {"v": FORMAT_VERSION}))
     builder.add_fact(bsc.Fact("issuer({who})", {"who": scope.issuer}))
     builder.add_fact(bsc.Fact("issued_at({t})", {"t": issued_at}))
+    builder.add_fact(bsc.Fact("audience({s})", {"s": scope.server}))
+    builder.add_fact(bsc.Fact("expires({t})", {"t": scope.expires}))
     if scope.subject:
         builder.add_fact(bsc.Fact("subject({s})", {"s": scope.subject}))
-    if scope.max_calls is not None:
-        builder.add_fact(bsc.Fact("max_calls({n})", {"n": scope.max_calls}))
 
+    builder.add_check(bsc.Check("check if server($s), $s == {s}", {"s": scope.server}))
     builder.add_check(
         bsc.Check("check if tool($t), {tools}.contains($t)", {"tools": set(scope.tools)})
     )
     builder.add_check(bsc.Check("check if time($now), $now <= {exp}", {"exp": scope.expires}))
     for cap in scope.caps:
-        # Passes for other tools; for the capped tool the argument must be
-        # present and at most the cap. A missing argument fails closed.
+        # Passes for other tools. For the capped tool the argument must be
+        # present and inside the range; a missing argument fails closed.
+        # listing(true) is set only by the verifier when it works out which
+        # tools to show in tools/list, never on a real call.
         builder.add_check(
             bsc.Check(
-                "check if tool($t), $t != {tool} or arg({arg}, $v), $v <= {max}",
-                {"tool": cap.tool, "arg": cap.arg, "max": cap.max},
+                "check if tool($t), $t != {tool} or listing(true) "
+                "or arg({arg}, $v), $v >= {min}, $v <= {max}",
+                {"tool": cap.tool, "arg": cap.arg, "min": cap.min, "max": cap.max},
             )
         )
 
@@ -144,18 +171,26 @@ def mint(scope: Scope, private_key: bsc.PrivateKey) -> str:
 # Reading slips back as plain English
 # ---------------------------------------------------------------------------
 
+_HIDDEN = "\x00"  # lines that repeat another line in plainer words
+
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"^mcp_scope\((\d+)\);$"), "format v{0}"),
+    (re.compile(r"^mcp_scope\((\d+)\);$"), _HIDDEN),
     (re.compile(r'^issuer\("(.+)"\);$'), "Approved by {0}"),
     (re.compile(r'^subject\("(.+)"\);$'), "For {0}"),
+    (re.compile(r'^audience\("(.+)"\);$'), "Only on server {0}"),
     (re.compile(r'^delegated_to\("(.+)"\);$'), "Handed on to {0}"),
     (re.compile(r"^issued_at\((\S+)\);$"), "Issued {0}"),
+    (re.compile(r"^expires\((\S+)\);$"), _HIDDEN),
     (re.compile(r"^max_calls\((\d+)\);$"), "At most {0} calls"),
+    (re.compile(r'^check if server\(\$s\), \$s == "(.+)";$'), _HIDDEN),
     (re.compile(r"^check if tool\(\$t\), \{(.+)\}\.contains\(\$t\);$"), "Tools: {0}"),
     (re.compile(r"^check if time\(\$now\), \$now <= (\S+);$"), "Expires {0}"),
     (
-        re.compile(r'^check if tool\(\$t\), \$t != "(.+)" or arg\("(.+)", \$v\), \$v <= (-?\d+);$'),
-        "{0}: {1} at most {2}",
+        re.compile(
+            r'^check if tool\(\$t\), \$t != "(.+)" or listing\(true\) or arg\("(.+)", \$v\), '
+            r"\$v >= (-?\d+), \$v <= (-?\d+);$"
+        ),
+        "{0}: {1} from {2} to {3}",
     ),
 ]
 
@@ -178,17 +213,25 @@ class SlipSummary:
     revocation_ids: list[str]
 
     def to_text(self) -> str:
-        out = []
-        out.append(
+        out = [
             "Signature: verified"
             if self.verified
             else "Signature: NOT checked (no public key given)"
-        )
+        ]
         for i, lines in enumerate(self.blocks):
-            title = "Original slip" if i == 0 else f"Narrowed, step {i}"
-            out.append(f"\n{title}:")
-            out.extend(f"  - {line}" for line in lines if not line.startswith("format v"))
+            out.append("\nOriginal slip:" if i == 0 else f"\nNarrowed, step {i}:")
+            out.extend(f"  - {line}" for line in lines if line != _HIDDEN)
         return "\n".join(out)
+
+
+def parse(slip: str, public_key: bsc.PublicKey | None) -> bsc.Biscuit | bsc.UnverifiedBiscuit:
+    """Decode a slip. With a public key the signature chain is checked."""
+    try:
+        if public_key is None:
+            return bsc.UnverifiedBiscuit.from_base64(slip.strip())
+        return bsc.Biscuit.from_base64(slip.strip(), public_key)
+    except (bsc.BiscuitValidationError, bsc.BiscuitSerializationError, ValueError) as exc:
+        raise SlipError(f"not a valid slip: {exc}") from None
 
 
 def describe(slip: str, public_key: bsc.PublicKey | None = None) -> SlipSummary:
@@ -197,18 +240,9 @@ def describe(slip: str, public_key: bsc.PublicKey | None = None) -> SlipSummary:
     With a public key, the signature chain is checked first. Without one the
     content is shown but marked as unverified: never trust it for access.
     """
-    try:
-        token = (
-            bsc.Biscuit.from_base64(slip.strip(), public_key)
-            if public_key is not None
-            else bsc.UnverifiedBiscuit.from_base64(slip.strip())
-        )
-    except (bsc.BiscuitValidationError, bsc.BiscuitSerializationError, ValueError) as exc:
-        raise SlipError(f"not a valid slip: {exc}") from None
-
+    token = parse(slip, public_key)
     blocks = []
     for i in range(token.block_count()):
-        source = token.block_source(i)
-        lines = [ln.strip() for ln in source.splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in token.block_source(i).splitlines() if ln.strip()]
         blocks.append([_describe_line(ln) for ln in lines])
     return SlipSummary(public_key is not None, blocks, list(token.revocation_ids))

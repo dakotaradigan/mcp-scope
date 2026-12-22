@@ -65,8 +65,8 @@ def _cmd_grant(args: argparse.Namespace) -> int:
         tools=tuple(dict.fromkeys(args.tool)),
         expires=resolve_expiry(until=args.until, ttl=args.ttl),
         issuer=args.issuer,
+        server=args.server,
         subject=args.subject,
-        max_calls=args.max_calls,
         caps=tuple(ArgCap.parse(c) for c in args.cap),
     )
     print(mint(scope, private_key))
@@ -102,16 +102,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="a tool the slip allows; repeat for more tools",
     )
     g.add_argument("--issuer", required=True, help="who approves this slip, e.g. your name")
+    g.add_argument(
+        "--server",
+        required=True,
+        help="the one MCP server this slip works on, e.g. https://example.com/mcp",
+    )
     g.add_argument("--for", dest="subject", help="who the slip is for, e.g. acme-recruiter")
     when = g.add_mutually_exclusive_group()
     when.add_argument("--until", type=parse_until, help="expiry, e.g. 2027-01-31")
-    when.add_argument("--ttl", type=parse_duration, help="lifetime, e.g. 12h or 7d (default 24h)")
-    g.add_argument("--max-calls", type=int, help="call budget for this slip")
+    when.add_argument(
+        "--ttl", type=parse_duration, help="lifetime, e.g. 12h or 7d (default 24h, at most 30d)"
+    )
     g.add_argument(
         "--cap",
         action="append",
         default=[],
-        help="argument limit TOOL.ARG=N, e.g. book_flight.amount=500",
+        help="allowed range TOOL.ARG=MAX (means 0..MAX) or TOOL.ARG=MIN..MAX, "
+        "e.g. book_flight.amount=500",
     )
     g.add_argument("--key-file", help="private key file (default: $MCP_SCOPE_PRIVATE_KEY)")
     g.set_defaults(func=_cmd_grant)
