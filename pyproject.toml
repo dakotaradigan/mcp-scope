@@ -18,11 +18,14 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Security",
 ]
-dependencies = ["biscuit-python>=0.4,<0.5"]
+# 0.5 caps engine steps, which is what stops a hostile Datalog rule.
+dependencies = ["biscuit-python>=0.5,<0.6"]
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.10"]
-dev = ["pytest>=8", "ruff>=0.6", "mcp>=1.10", "anyio>=4", "httpx>=0.27"]
+# Older releases of both lines have published security advisories. protect() relies
+# on SDK internals, so a new major version needs a look first.
+mcp = ["mcp>=1.30,!=2.0.*,!=2.1.*,<3"]
+dev = ["mcp-scope[mcp]", "pytest>=8", "ruff>=0.6", "anyio>=4", "httpx>=0.27"]
 
 [project.scripts]
 mcp-scope = "mcp_scope.cli:main"

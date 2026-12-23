@@ -57,13 +57,19 @@ class ArgCap:
     def __post_init__(self) -> None:
         _name(self.tool, "tool")
         _name(self.arg, "argument")
+        for limit in (self.min, self.max):
+            if type(limit) is not int or not is_int64(limit):
+                raise SlipError(f"cap on {self.tool}.{self.arg}: {limit!r} is not a whole number")
         if self.min > self.max:
             raise SlipError(f"cap on {self.tool}.{self.arg}: low end is above high end")
 
     @classmethod
     def parse(cls, text: str) -> ArgCap:
-        """Parse ``TOOL.ARG=MAX`` (range 0..MAX) or ``TOOL.ARG=MIN..MAX``."""
-        m = re.fullmatch(r"\s*([^.=\s]+)\.([^=\s]+)\s*=\s*(?:(-?\d+)\.\.)?(-?\d+)\s*", text)
+        """Parse ``TOOL.ARG=MAX`` (range 0..MAX) or ``TOOL.ARG=MIN..MAX``.
+
+        Tool names may contain dots, so the last dot is the one that splits.
+        """
+        m = re.fullmatch(r"\s*([^=\s]+)\.([^.=\s]+)\s*=\s*(?:(-?\d+)\.\.)?(-?\d+)\s*", text)
         if not m:
             raise SlipError(
                 f"bad cap '{text}': use TOOL.ARG=MAX or TOOL.ARG=MIN..MAX, "
@@ -104,6 +110,11 @@ class Scope:
                 raise SlipError(f"cap on '{cap.tool}' but that tool is not in the slip")
 
 
+def is_int64(value: int) -> bool:
+    """Biscuit integers are 64-bit. A larger one cannot become a fact."""
+    return -(2**63) <= value < 2**63
+
+
 def _name(value: str, kind: str) -> str:
     if not isinstance(value, str) or not _NAME_RE.fullmatch(value):
         raise SlipError(f"bad {kind} name {value!r}: use 1-128 letters, digits or _ . : - / @")
@@ -137,7 +148,10 @@ def resolve_expiry(
 
 def mint(scope: Scope, private_key: bsc.PrivateKey) -> str:
     """Sign a new slip and return it as a base64 string."""
-    issued_at = (scope.issued_at or datetime.now(timezone.utc)).replace(microsecond=0)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    issued_at = (scope.issued_at or now).replace(microsecond=0)
+    if scope.expires.replace(microsecond=0) - min(issued_at, now) > MAX_TTL:
+        raise SlipError(f"expiry is more than {MAX_TTL.days} days away")
     builder = bsc.BiscuitBuilder()
 
     builder.add_fact(bsc.Fact("mcp_scope({v})", {"v": FORMAT_VERSION}))
@@ -180,10 +194,8 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r'^issuer\("(.+)"\);$'), "Approved by {0}"),
     (re.compile(r'^subject\("(.+)"\);$'), "For {0}"),
     (re.compile(r'^audience\("(.+)"\);$'), "Only on server {0}"),
-    (re.compile(r'^delegated_to\("(.+)"\);$'), "Handed on to {0}"),
     (re.compile(r"^issued_at\((\S+)\);$"), "Issued {0}"),
     (re.compile(r"^expires\((\S+)\);$"), _HIDDEN),
-    (re.compile(r"^max_calls\((\d+)\);$"), "At most {0} calls"),
     (re.compile(r'^check if server\(\$s\), \$s == "(.+)";$'), _HIDDEN),
     (re.compile(r"^check if tool\(\$t\), \{(.+)\}\.contains\(\$t\);$"), "Tools: {0}"),
     (re.compile(r"^check if time\(\$now\), \$now <= (\S+);$"), "Expires {0}"),
@@ -208,6 +220,11 @@ def _describe_line(line: str) -> str:
     return f"(raw) {line}"
 
 
+def _printable(text: str) -> str:
+    """Escape control characters, so a slip cannot rewrite the terminal that shows it."""
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
+
+
 @dataclass(frozen=True)
 class SlipSummary:
     verified: bool
@@ -222,8 +239,13 @@ class SlipSummary:
             f"Slip ID: {self.revocation_ids[0][:SLIP_ID_LENGTH]}",
         ]
         for i, lines in enumerate(self.blocks):
-            out.append("\nOriginal slip:" if i == 0 else f"\nNarrowed, step {i}:")
-            out.extend(f"  - {line}" for line in lines if line != _HIDDEN)
+            out.append(
+                "\nOriginal slip:"
+                if i == 0
+                else f"\nAdded by a holder, step {i}. NOT signed by the issuer. "
+                "Servers refuse this slip:"
+            )
+            out.extend(f"  - {_printable(line)}" for line in lines if line != _HIDDEN)
         return "\n".join(out)
 
 
@@ -242,10 +264,13 @@ def describe(slip: str, public_key: bsc.PublicKey | None = None) -> SlipSummary:
 
     With a public key, the signature chain is checked first. Without one the
     content is shown but marked as unverified: never trust it for access.
+    Blocks added by a holder are shown raw.
     """
     token = parse(slip, public_key)
-    blocks = []
-    for i in range(token.block_count()):
-        lines = [ln.strip() for ln in token.block_source(i).splitlines() if ln.strip()]
-        blocks.append([_describe_line(ln) for ln in lines])
+    lines = [ln.strip() for ln in token.block_source(0).split("\n") if ln.strip()]
+    blocks = [[_describe_line(ln) for ln in lines]]
+    # Anyone who holds a slip can add a block with any text in it. Show it as one
+    # raw line: in plain English it could pass for something the issuer said.
+    for i in range(1, token.block_count()):
+        blocks.append([f"(raw) {token.block_source(i).strip()}"])
     return SlipSummary(public_key is not None, blocks, list(token.revocation_ids))

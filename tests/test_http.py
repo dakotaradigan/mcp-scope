@@ -117,15 +117,18 @@ async def calls_in_one_session(keys, opener, callers, **protect_kw):
         httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as c,
     ):
 
-        def headers(slip):
-            return dict(HEADERS, **({"authorization": f"Bearer {slip}"} if slip else {}))
+        def headers(slip):  # a slip, None, or the raw headers to send
+            if isinstance(slip, str):
+                slip = {"authorization": f"Bearer {slip}"}
+            return httpx.Headers([*HEADERS.items(), *httpx.Headers(slip).multi_items()])
 
         r = await c.post("/mcp", json=INIT, headers=headers(opener))
         session = {"mcp-protocol-version": "2025-06-18"}
         if sid := r.headers.get("mcp-session-id"):
             session["mcp-session-id"] = sid
         for name, slip in callers.items():
-            h = headers(slip) | session
+            h = headers(slip)
+            h.update(session)
             listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
             out[name, "list"] = (await c.post("/mcp", json=listing, headers=h)).text
             for tool in ("read_booking", "delete_booking"):
@@ -168,3 +171,66 @@ def test_anonymous_mode_over_http_still_checks_a_slip_that_is_sent(keys):
     for tool in ("read_booking", "delete_booking"):
         assert "slip is not valid" in out["forged", tool]
     assert [r["anonymous"] for r in records] == [True, True, False, False, False, False]
+
+
+async def first_status(server, headers):
+    app = server.streamable_http_app()
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as c,
+    ):
+        return (await c.post("/mcp", json=INIT, headers=HEADERS | headers)).status_code
+
+
+def test_a_slip_refused_at_the_door_is_recorded(keys):
+    slip = slip_for(keys, URL)
+    slip_id = Verifier(keys.public_key, URL).inspect(slip).slip_id
+    verifier, records = Verifier(keys.public_key, URL, revoked=[slip_id]), []
+    server = Server("travel", **slip_auth(verifier, audit=records.append))
+    protect(server, verifier)
+    assert anyio.run(first_status, server, {"authorization": f"Bearer {slip}"}) == 401
+    (record,) = records
+    assert record["reason"] == "slip has been revoked" and record["slip_id"] == slip_id
+    assert not record["allowed"]
+
+
+def test_slip_auth_without_protect_serves_nobody(keys):
+    server = Server("travel", **slip_auth(Verifier(keys.public_key, URL)))
+    slip = {"authorization": f"Bearer {slip_for(keys, URL)}"}
+    assert anyio.run(first_status, server, slip) == 500
+
+
+def test_a_badly_sent_slip_is_not_anonymous(keys):
+    """Only a request with no Authorization header at all is anonymous."""
+    weak = slip_for(keys, URL, "read_booking")
+    callers = {
+        "no scheme": weak,
+        "other scheme": f"Token {weak}",
+        "tab": f"Bearer\t{weak}",
+        "colon": f"Bearer: {weak}",
+        "empty": "Bearer ",
+        "blank": "",
+    }
+
+    def headers(value):
+        return {"authorization": value}
+
+    out, records = anyio.run(
+        lambda: calls_in_one_session(
+            keys, None, {k: headers(v) for k, v in callers.items()}, allow_anonymous=True
+        )
+    )
+    for name in callers:
+        assert "blocked this call" in out[name, "delete_booking"], name
+        assert "read_booking" not in out[name, "list"], name
+    assert not any(r["allowed"] or r["anonymous"] for r in records)
+
+
+def test_two_authorization_headers_are_not_anonymous(keys):
+    weak = slip_for(keys, URL, "read_booking")
+    twice = [("authorization", "Basic eA=="), ("authorization", f"Bearer {weak}")]
+    out, _ = anyio.run(
+        lambda: calls_in_one_session(keys, None, {"twice": twice}, allow_anonymous=True)
+    )
+    assert "blocked this call" in out["twice", "delete_booking"]
