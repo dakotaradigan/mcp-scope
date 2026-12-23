@@ -29,13 +29,14 @@ INIT = {
 }
 
 
-def slip_for(keys, server):
+def slip_for(keys, server, tool="book_flight"):
     scope = Scope(
-        tools=("book_flight",),
+        tools=(tool,),
         expires=resolve_expiry(ttl=timedelta(hours=1)),
         issuer="d",
         server=server,
-        caps=(ArgCap("book_flight", "amount", 500),),
+        subject="travel-agent",
+        caps=(ArgCap("book_flight", "amount", 500),) if tool == "book_flight" else (),
     )
     return mint(scope, keys.private_key)
 
@@ -91,3 +92,79 @@ def test_http_bearer_slips():
     assert out["good"] == 200
     assert "booked 400" in out[400]
     assert "amount must be between 0 and 500" in out[600]
+
+
+async def calls_in_one_session(keys, opener, callers, **protect_kw):
+    """Open a session with one slip, then send tools/list and tools/call with others."""
+    verifier = Verifier(keys.public_key, URL)
+    mcp = Server("travel", **({} if protect_kw else slip_auth(verifier)))
+
+    @mcp.tool()
+    def read_booking() -> str:
+        return "read ran"
+
+    @mcp.tool()
+    def delete_booking() -> str:
+        return "delete ran"
+
+    records = []
+    protect(mcp, verifier, audit=records.append, **protect_kw)
+    app = mcp.streamable_http_app()
+    out = {}
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as c,
+    ):
+
+        def headers(slip):
+            return dict(HEADERS, **({"authorization": f"Bearer {slip}"} if slip else {}))
+
+        r = await c.post("/mcp", json=INIT, headers=headers(opener))
+        session = {"mcp-protocol-version": "2025-06-18"}
+        if sid := r.headers.get("mcp-session-id"):
+            session["mcp-session-id"] = sid
+        for name, slip in callers.items():
+            h = headers(slip) | session
+            listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+            out[name, "list"] = (await c.post("/mcp", json=listing, headers=h)).text
+            for tool in ("read_booking", "delete_booking"):
+                call = {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": tool, "arguments": {}},
+                }
+                out[name, tool] = (await c.post("/mcp", json=call, headers=h)).text
+    return out, records
+
+
+def test_each_call_uses_its_own_slip_not_the_one_that_opened_the_session(keys):
+    # Both slips name the same agent, so the SDK lets them share a session.
+    strong = slip_for(keys, URL, "delete_booking")
+    weak = slip_for(keys, URL, "read_booking")
+    out, records = anyio.run(calls_in_one_session, keys, strong, {"strong": strong, "weak": weak})
+
+    assert "delete ran" in out["strong", "delete_booking"]
+    assert "read ran" in out["weak", "read_booking"]
+    assert "not allowed by this slip" in out["weak", "delete_booking"]
+    assert "delete_booking" not in out["weak", "list"]
+
+    ids = [Verifier(keys.public_key, URL).inspect(s).slip_id for s in (strong, weak)]
+    assert [r["slip_id"] for r in records] == [ids[0], ids[0], ids[1], ids[1]]
+
+
+def test_anonymous_mode_over_http_still_checks_a_slip_that_is_sent(keys):
+    weak = slip_for(keys, URL, "read_booking")
+    out, records = anyio.run(
+        lambda: calls_in_one_session(
+            keys, None, {"nobody": None, "weak": weak, "forged": "junk"}, allow_anonymous=True
+        )
+    )
+    assert "delete ran" in out["nobody", "delete_booking"]
+    assert "read ran" in out["weak", "read_booking"]
+    assert "not allowed by this slip" in out["weak", "delete_booking"]
+    assert "delete_booking" not in out["weak", "list"]
+    for tool in ("read_booking", "delete_booking"):
+        assert "slip is not valid" in out["forged", tool]
+    assert [r["anonymous"] for r in records] == [True, True, False, False, False, False]

@@ -21,6 +21,9 @@ not in public issues.
 - A slip that claims a call limit is refused until call counting exists.
 - A slip that is present but invalid is denied. It is never treated as an
   anonymous caller.
+- Each call is checked against the slip sent with that call, never against the
+  slip that opened the session.
+- A revocation entry that could never match a slip stops the server at startup.
 - The audit log records argument names, never their values.
 - Error messages never include key material.
 - No real keys in this repository. Tests generate throwaway keys at run time.

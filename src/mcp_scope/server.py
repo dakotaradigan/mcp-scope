@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 
@@ -35,6 +36,8 @@ from .verify import Decision, SlipRejected, Verifier
 audit_logger = logging.getLogger("mcp_scope.audit")
 
 AuditSink = Callable[[dict[str, Any]], None]
+
+_request: ContextVar[Any] = ContextVar("mcp_scope_request", default=None)
 
 
 def _tool_error() -> type[Exception]:
@@ -45,11 +48,38 @@ def _tool_error() -> type[Exception]:
     return ToolError
 
 
-def _bearer_slip() -> str | None:
-    from mcp.server.auth.middleware.auth_context import get_access_token
+async def _note_request(ctx: Any, call_next: Callable[[Any], Any]) -> Any:
+    """Server middleware (mcp 2.x): remember which HTTP request this message came in."""
+    token = _request.set(ctx.request)
+    try:
+        return await call_next(ctx)
+    finally:
+        _request.reset(token)
 
-    token = get_access_token()
-    return token.token if token else None
+
+def _current_request() -> Any:
+    try:
+        from mcp.server.lowlevel.server import request_ctx  # mcp 1.x only
+    except ImportError:
+        return _request.get()
+    try:
+        return getattr(request_ctx.get(), "request", None)
+    except LookupError:
+        return None
+
+
+def _bearer_slip() -> str | None:
+    """The slip sent with the call being handled right now.
+
+    Read from the current HTTP request, not from the SDK's get_access_token().
+    On mcp 1.x that returns the token that opened the session, so a weaker slip
+    could borrow the rights of a stronger one. It is also always empty when
+    slip_auth is not in use (allow_anonymous), which would ignore a bad slip.
+    """
+    request = _current_request()
+    header = request.headers.get("authorization", "") if request is not None else ""
+    scheme, _, slip = header.partition(" ")
+    return slip.strip() if scheme.lower() == "bearer" else None
 
 
 def default_audit(record: dict[str, Any]) -> None:
@@ -125,6 +155,8 @@ def protect(
         allowed = set(verifier.visible_tools(slip, [t.name for t in tools]))
         return [t for t in tools if t.name in allowed]
 
+    if slip_source is None and hasattr(server, "middleware"):  # mcp 2.x
+        server.middleware.append(_note_request)
     manager.call_tool = call_tool
     manager.list_tools = list_tools
     manager._mcp_scope_protected = True

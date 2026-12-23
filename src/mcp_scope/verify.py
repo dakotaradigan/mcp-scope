@@ -19,7 +19,9 @@ from typing import Any
 
 import biscuit_auth as bsc
 
-from .slip import FORMAT_VERSION, SlipError, parse
+from .slip import FORMAT_VERSION, SLIP_ID_LENGTH, SlipError, parse
+
+_REVOKED_RE = re.compile(rf"[0-9a-f]{{{SLIP_ID_LENGTH},}}")
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,20 @@ _REASONS = [
 ]
 
 
+def _revoked_prefixes(entries: Iterable[str]) -> tuple[str, ...]:
+    """Check a revocation list. An entry that could never match a slip is an error."""
+    if isinstance(entries, str):
+        raise TypeError("revoked must be a list of slip ids, not one string")
+    prefixes = tuple(entry.strip().lower() for entry in entries)
+    for prefix in prefixes:
+        if not _REVOKED_RE.fullmatch(prefix):
+            raise ValueError(
+                f"revoked entry {prefix!r} is not a slip id: use the slip_id from the "
+                "audit log or from 'mcp-scope inspect'"
+            )
+    return prefixes
+
+
 def _friendly(error: str, tool: str) -> str:
     for pattern, template in _REASONS:
         m = pattern.search(error)
@@ -84,6 +100,9 @@ class Verifier:
 
     ``server`` must match the server the slip was granted for, so a slip made
     for one server is useless on another, even if both trust the same key.
+
+    ``revoked`` lists slips to refuse. Each entry is a ``slip_id`` as shown in
+    the audit log and by ``mcp-scope inspect``, or a full revocation id.
     """
 
     def __init__(
@@ -99,7 +118,7 @@ class Verifier:
         self.public_key = public_key
         self.server = server
         self._clock = clock or (lambda: datetime.now(timezone.utc))
-        self._revoked = frozenset(revoked)
+        self._revoked = _revoked_prefixes(revoked)
 
     # -- the slip on its own -------------------------------------------------
 
@@ -125,7 +144,7 @@ class Verifier:
             token = parse(slip, self.public_key)
         except SlipError:
             raise SlipRejected("slip is not valid or not signed by the trusted key") from None
-        if self._revoked.intersection(token.revocation_ids):
+        if any(rid.startswith(self._revoked) for rid in token.revocation_ids):
             raise SlipRejected("slip has been revoked")
         return token
 
@@ -147,7 +166,7 @@ class Verifier:
             subject=subjects[0] if subjects else None,
             server=server,
             expires=_one(az, "expires"),
-            slip_id=ids[0][:16],
+            slip_id=ids[0][:SLIP_ID_LENGTH],
             revocation_ids=ids,
             blocks=token.block_count(),
         )
