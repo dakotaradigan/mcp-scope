@@ -1,12 +1,12 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "mcp-scope"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Signed, scoped, expiring permission slips for MCP tool calls, built on Biscuit tokens."
-readme = "README.md"
+dynamic = ["readme"]
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -29,6 +29,25 @@ mcp-scope = "mcp_scope.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/dakotaradigan/mcp-scope"
+
+# PyPI can't follow the README's relative links, so the long description
+# rewrites them to absolute GitHub URLs at build time.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((docs/[^)]+)\)'
+replacement = '](https://raw.githubusercontent.com/dakotaradigan/mcp-scope/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(#([^)]+)\)'
+replacement = '](https://github.com/dakotaradigan/mcp-scope#\1)'
+
+[tool.hatch.build.targets.sdist]
+exclude = [".github"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mcp_scope"]

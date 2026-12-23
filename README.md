@@ -66,8 +66,7 @@ protect(mcp, verifier)  # the one line that guards every tool
 ## Make a slip
 
 ```bash
-pip install "mcp-scope[mcp]"   # not on PyPI yet; for now:
-pip install "mcp-scope[mcp] @ git+https://github.com/dakotaradigan/mcp-scope"
+pip install "mcp-scope[mcp]"   # [mcp] pulls in the official MCP SDK
 
 # 1. Make a key pair. The private key signs slips; keep it secret.
 #    The public key goes to your server as MCP_SCOPE_PUBLIC_KEY.
@@ -170,7 +169,7 @@ else, so the thing that mints slips and the thing that verifies them never share
 
 1. ✅ Package, CLI (`keygen`, `grant`, `inspect`), CI
 2. ✅ Per-call check and one-line add-on for the Python MCP SDK; server binding; argument ranges; the $600 demo
-3. Publish 0.1.0 to PyPI
+3. ✅ 0.1.0 on [PyPI](https://pypi.org/project/mcp-scope/)
 4. Records and live cancel: a list of every slip made, cancel without a restart, key rotation, and a refusal to start if the private key is on the server
 5. Slip desk: a separate service that checks who the agent is (through [WAG](https://claude.com/blog/workload-authorization-grant) or a sign-in service such as Okta), then signs a short-lived slip and records it. The signing key lives only there.
 6. First real user: the MCP server behind [Dakota's AI resume](https://github.com/dakotaradigan/AI_Resume)

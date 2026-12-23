@@ -11,7 +11,7 @@ from .keys import (
 from .slip import ArgCap, Scope, SlipError, SlipSummary, describe, mint, resolve_expiry
 from .verify import Decision, SlipInfo, SlipRejected, Verifier
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 __all__ = [
     "ArgCap",
