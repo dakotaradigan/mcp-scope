@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 396" width="720" height="396" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">WAG plus mcp-scope, planned</title>
+  <desc id="desc">The agent platform issues a WAG assertion to the agent. The agent trades it at the slip desk for a short-lived slip, then calls the MCP server with the slip.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker><marker id="dot-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3551c8"/></marker></defs>
+  <rect x="0.5" y="0.5" width="719" height="395" rx="12" fill="#f4f6fa" stroke="#d0d7e2"/>
+  <text x="28" y="42" font-size="20" fill="#111827" font-weight="700" text-anchor="start">WAG + mcp-scope</text>
+  <rect x="622.8" y="26" width="69.2" height="20" rx="4" fill="none" stroke="#8a5200"/>
+  <text x="657.4" y="40" font-size="11" fill="#8a5200" font-weight="600" text-anchor="middle">PLANNED</text>
+  <text x="28" y="64" font-size="14" fill="#4b5563" font-weight="400" text-anchor="start">The agent brings its own identity and trades it for a short-lived slip.</text>
+  <path d="M602 132V104H113V130" fill="none" stroke="#3551c8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#dot-arrow)"/>
+  <text x="360" y="97" font-size="13" fill="#3551c8" font-weight="600" text-anchor="middle">Set up once: desk trusts the platform's JWKS</text>
+  <rect x="28" y="134" width="170" height="62" rx="8" fill="#ffffff" stroke="#8a94a6"/>
+  <text x="113.0" y="160" font-size="16" fill="#111827" font-weight="600" text-anchor="middle">Agent platform</text>
+  <text x="113.0" y="180" font-size="12" fill="#4b5563" font-weight="400" text-anchor="middle">signs the WAG (JWT)</text>
+  <rect x="270" y="134" width="140" height="62" rx="8" fill="#ffffff" stroke="#8a94a6"/>
+  <text x="340.0" y="160" font-size="16" fill="#111827" font-weight="600" text-anchor="middle">Agent</text>
+  <text x="340.0" y="180" font-size="12" fill="#4b5563" font-weight="400" text-anchor="middle">holds its own WAG</text>
+  <rect x="512" y="134" width="180" height="62" rx="8" fill="#3551c8" stroke="none"/>
+  <text x="602.0" y="160" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">Slip desk</text>
+  <text x="602.0" y="180" font-size="12" fill="#e3e8fb" font-weight="400" text-anchor="middle">signs slips</text>
+  <path d="M198 165H268" fill="none" stroke="#4b5563" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <text x="233" y="156" font-size="13" fill="#111827" font-weight="400" text-anchor="middle">WAG</text>
+  <path d="M410 154H510" fill="none" stroke="#4b5563" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <text x="461" y="146" font-size="13" fill="#111827" font-weight="400" text-anchor="middle">WAG</text>
+  <path d="M512 178H412" fill="none" stroke="#4b5563" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <text x="461" y="195" font-size="13" fill="#111827" font-weight="400" text-anchor="middle">slip</text>
+  <rect x="512" y="268" width="180" height="62" rx="8" fill="#3551c8" stroke="none"/>
+  <text x="602.0" y="294" font-size="16" fill="#ffffff" font-weight="600" text-anchor="middle">MCP server</text>
+  <text x="602.0" y="314" font-size="12" fill="#e3e8fb" font-weight="400" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">protect(mcp, verifier)</text>
+  <path d="M340 196V299H510" fill="none" stroke="#4b5563" stroke-width="1.75" marker-end="url(#arrow)"/>
+  <text x="426" y="290" font-size="13" fill="#111827" font-weight="400" text-anchor="middle">tools/call + slip</text>
+  <path d="M602 198V266" fill="none" stroke="#3551c8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#dot-arrow)"/>
+  <text x="612" y="237" font-size="13" fill="#3551c8" font-weight="600" text-anchor="start">public key</text>
+  <text x="28" y="352" font-size="14" fill="#111827" font-weight="600" text-anchor="start">WAG says who the agent is. The slip says what it can do.</text>
+  <rect x="28" y="365" width="13" height="13" rx="3" fill="#3551c8"/>
+  <text x="48" y="376" font-size="12.5" fill="#4b5563" font-weight="400" text-anchor="start">runs mcp-scope code</text>
+</svg>

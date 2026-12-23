@@ -25,6 +25,18 @@ BLOCKED cancel_all_bookings({})
 > MCP SDK (1.x `FastMCP` and 2.x `MCPServer`). A record of every slip, live
 > cancel and a separate slip desk are next. See [Roadmap](#roadmap).
 
+## How it fits together
+
+![A developer signs a slip and gives it to an agent. The agent sends the slip with every tools/call. The MCP server verifies it with a public key it was given once.](docs/diagrams/today.svg)
+
+The private key stays with whoever signs slips. The server gets the public key
+once and that's it: no callback to an issuer, no lookup, no shared secret. Pop
+the server and you still can't mint a slip.
+
+The trade-off is the usual one for offline-verifiable tokens. Nothing phones
+home, so killing a slip early means telling the server about it, and a stolen
+slip works until it expires.
+
 ## Add it to your server
 
 ```python
@@ -123,6 +135,14 @@ facts, so a capped argument sent as text, a decimal or `true` is blocked.
 All values are passed to Datalog as bound parameters, so a tool or agent name
 cannot inject rules.
 
+### Who checks what
+
+![A $600 booking against a $500 slip. WAG, planned, confirms the agent's identity. mcp-scope confirms the tool is on the slip, then blocks the call because 600 is outside 0 to 500.](docs/diagrams/who-checks-what.svg)
+
+WAG answers *who is this?* mcp-scope answers *can they do this, with these
+arguments?* The bottom two checks run today on every call. The WAG step is
+[planned](#where-this-is-going-wag--a-slip-desk) and happens once, when the slip is issued.
+
 ## Keys
 
 | Key | Format | Where it lives |
@@ -131,6 +151,20 @@ cannot inject rules.
 | Public | `ed25519/<hex>` | Your MCP server config (`MCP_SCOPE_PUBLIC_KEY`). Safe to share. |
 
 Never put the private key on the MCP server. Never commit it.
+
+## Where this is going: WAG + a slip desk
+
+> Planned. None of this is built yet.
+
+![The agent platform issues a WAG to the agent. The agent trades it at the slip desk for a short-lived slip, then calls the MCP server with that slip.](docs/diagrams/with-wag.svg)
+
+Today a human runs `mcp-scope grant` and passes the slip along. The slip desk
+automates that part. It's a small issuer that takes a
+[WAG](https://claude.com/blog/workload-authorization-grant) assertion, applies your
+policy, and returns a short-lived slip as the access token.
+
+It runs as its own service on purpose. The signing key lives there and nowhere
+else, so the thing that mints slips and the thing that verifies them never share a box.
 
 ## Roadmap
 
