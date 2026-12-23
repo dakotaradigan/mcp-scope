@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,15 +26,20 @@ jobs:
       - run: pytest -q
       - run: python examples/flight_demo.py
 
-  mcp-v1:
-    # The official SDK's 1.x line (FastMCP) is still widely deployed.
+  mcp-versions:
+    # The oldest supported release of each SDK line, and the newest 1.x (FastMCP),
+    # which is still widely deployed. The test job covers the newest 2.x.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mcp: ["==1.30.0", "<2", "==2.2.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e '.[dev]' 'mcp>=1.28,<2'
+      - run: pip install -e '.[dev]' 'mcp${{ matrix.mcp }}'
       - run: pytest -q
       - run: python examples/flight_demo.py
 

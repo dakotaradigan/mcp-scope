@@ -4,7 +4,7 @@ import biscuit_auth as bsc
 import pytest
 
 from conftest import NOW, SERVER, make_slip, make_verifier
-from mcp_scope import ArgCap, SigningKeys, SlipRejected, describe
+from mcp_scope import ArgCap, SigningKeys, SlipRejected, Verifier, describe, verify
 
 FLIGHT = {"tools": ("book_flight", "search"), "caps": (ArgCap("book_flight", "amount", 500),)}
 
@@ -101,16 +101,90 @@ def test_revoked_must_be_a_list_not_one_string(keys):
         make_verifier(keys, revoked="0123456789abcdef")
 
 
-def test_attenuated_block_can_only_narrow(keys):
-    slip = make_slip(keys, tools=("analyze_fit", "get_resume"))
-    token = bsc.Biscuit.from_base64(slip, keys.public_key)
-    narrowed = token.append(bsc.BlockBuilder('check if tool($t), $t == "get_resume";')).to_base64()
+@pytest.mark.parametrize(
+    "block",
+    [
+        'check if tool($t), $t == "analyze_fit";',
+        'tool("ask"); server("x"); subject("ceo");',
+        "max_calls(1);",
+        # A join over 40 facts. On biscuit 0.4 this held the event loop for seconds.
+        "".join(f"a({i});" for i in range(40)) + "p($a, $b, $c) <- a($a), a($b), a($c), $a > 99;",
+    ],
+)
+def test_a_slip_with_an_added_block_is_refused_before_any_of_it_runs(keys, block, monkeypatch):
+    token = bsc.Biscuit.from_base64(make_slip(keys), keys.public_key)
+    slip = token.append(bsc.BlockBuilder(block)).to_base64()
     v = make_verifier(keys)
-    assert v.check(narrowed, "get_resume").allowed
-    assert not v.check(narrowed, "analyze_fit").allowed
-    # A block that tries to add rights changes nothing: authority checks still apply.
-    widened = token.append(bsc.BlockBuilder('tool("ask"); server("x");')).to_base64()
-    assert not v.check(widened, "ask").allowed
+    monkeypatch.setattr(v, "_authorizer", None)  # calling it would be a different denial
+    assert v.check(slip, "analyze_fit").reason == "narrowed slips are not supported yet"
+    assert v.visible_tools(slip, ["analyze_fit"]) == []
+    with pytest.raises(SlipRejected, match="narrowed"):
+        v.inspect(slip)
+
+
+def test_a_big_slip_fits_in_the_step_limit(keys):
+    names = [f"a{i}" for i in range(120)]
+    slip = make_slip(keys, tools=("t",), caps=tuple(ArgCap("t", n, 5) for n in names))
+    v = make_verifier(keys)
+    assert v.check(slip, "t", dict.fromkeys(names, 5)).allowed
+    assert not v.check(slip, "t", dict.fromkeys(names, 5) | {"a119": 6}).allowed
+
+
+@pytest.mark.parametrize("limit, value", [("_MAX_STEPS", 0), ("_MAX_TIME", timedelta(0))])
+def test_a_check_that_cannot_finish_is_a_denial_not_an_exception(keys, monkeypatch, limit, value):
+    # Biscuit's own time limit is 1 ms, short enough to fail valid slips at random.
+    assert verify._MAX_TIME >= timedelta(milliseconds=500)
+    v, slip = make_verifier(keys), make_slip(keys)
+    slip_id = v.inspect(slip).slip_id
+    monkeypatch.setattr(verify, limit, value)
+    d = v.check(slip, "analyze_fit")
+    assert not d.allowed and d.reason == "slip could not be evaluated" and d.slip_id == slip_id
+    assert v.visible_tools(slip, ["analyze_fit"]) == []
+    with pytest.raises(SlipRejected, match="could not be evaluated"):
+        v.inspect(slip)
+
+
+def test_integers_beyond_64_bits(keys):
+    v, slip = make_verifier(keys), make_slip(keys, **FLIGHT)
+    for big in (2**63, -(2**63) - 1, 10**30):
+        assert v.check(slip, "search", {"order_id": big}).allowed  # not capped
+        d = v.check(slip, "book_flight", {"amount": big})
+        assert not d.allowed and "between 0 and 500" in d.reason
+
+
+def test_a_broken_clock_is_a_denial(keys):
+    v = Verifier(keys.public_key, SERVER, clock=lambda: 1 / 0)
+    assert v.check(make_slip(keys), "analyze_fit").reason == "slip could not be evaluated"
+
+
+def test_every_cap_is_enforced(keys):
+    v = make_verifier(keys)
+    slip = make_slip(keys, tools=("t",), caps=(ArgCap("t", "a", 5), ArgCap("t", "b", 5)))
+    assert v.check(slip, "t", {"a": 1, "b": 1}).allowed
+    assert not v.check(slip, "t", {"a": 1, "b": 6}).allowed
+    assert not v.check(slip, "t", {"a": 6, "b": 1}).allowed
+
+
+def test_a_refused_slip_can_still_be_named(keys):
+    slip = make_slip(keys)
+    slip_id = make_verifier(keys).inspect(slip).slip_id
+    late = NOW + timedelta(days=2)
+    for v in (
+        make_verifier(keys, revoked=[slip_id]),
+        make_verifier(keys, server="https://other.example/mcp"),
+        make_verifier(keys, now=late),
+    ):
+        assert v.check(slip, "analyze_fit").slip_id == slip_id
+        with pytest.raises(SlipRejected) as exc:
+            v.inspect(slip)
+        assert exc.value.slip_id == slip_id
+    # An unsigned claim is not an ID.
+    assert make_verifier(SigningKeys.generate()).check(slip, "analyze_fit").slip_id is None
+
+
+def test_server_is_required(keys):
+    with pytest.raises(ValueError, match="server"):
+        Verifier(keys.public_key, "")
 
 
 def test_inspect(keys):

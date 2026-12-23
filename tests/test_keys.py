@@ -59,3 +59,14 @@ def test_key_file_is_owner_only_and_never_overwritten(keys, tmp_path):
     assert load_private_key(path=path).to_bytes() == keys.private_key.to_bytes()
     with pytest.raises(FileExistsError):
         write_private_key_file(path, keys)
+
+
+def test_printing_the_keys_does_not_print_the_private_key(keys):
+    secret = keys.private_key.to_bytes().hex()
+    for text in (repr(keys), str(keys), f"{keys}"):
+        assert secret not in text
+
+
+def test_an_explicit_key_beats_the_environment(keys, monkeypatch):
+    monkeypatch.setenv("MCP_SCOPE_PUBLIC_KEY", SigningKeys.generate().public_text())
+    assert load_public_key(keys.public_text()).to_bytes() == keys.public_key.to_bytes()

@@ -13,7 +13,7 @@ Text formats (both are single lines, safe for env vars):
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import biscuit_auth as bsc
@@ -31,18 +31,16 @@ class KeyFormatError(ValueError):
 
 @dataclass(frozen=True)
 class SigningKeys:
-    private_key: bsc.PrivateKey
+    private_key: bsc.PrivateKey = field(repr=False)  # its repr is the key itself
     public_key: bsc.PublicKey
 
     @classmethod
     def generate(cls) -> SigningKeys:
-        kp = bsc.KeyPair()
-        return cls(kp.private_key, kp.public_key)
+        return cls.from_private(bsc.PrivateKey.random())
 
     @classmethod
     def from_private(cls, private_key: bsc.PrivateKey) -> SigningKeys:
-        kp = bsc.KeyPair.from_private_key(private_key)
-        return cls(kp.private_key, kp.public_key)
+        return cls(private_key, private_key.public_key)
 
     def private_text(self) -> str:
         return private_key_to_text(self.private_key)

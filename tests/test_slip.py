@@ -1,5 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
+import biscuit_auth as bsc
 import pytest
 
 from conftest import NOW, SERVER, make_slip
@@ -38,7 +39,9 @@ def test_resolve_expiry():
 def test_arg_cap_parse():
     assert ArgCap.parse("book_flight.amount=500") == ArgCap("book_flight", "amount", 500, 0)
     assert ArgCap.parse("t.x=-10..10") == ArgCap("t", "x", 10, -10)
-    for bad in ["amount=500", "a.b=x", "a.b", "a.b=5..1"]:
+    # Tool names may hold dots. The cap must land on db.write, not on db.
+    assert ArgCap.parse("db.write.rows=10") == ArgCap("db.write", "rows", 10)
+    for bad in ["amount=500", "a.b=x", "a.b", "a.b=5..1", f"a.b={2**63}"]:
         with pytest.raises(SlipError):
             ArgCap.parse(bad)
 
@@ -70,3 +73,36 @@ def test_tampered_slip_rejected(keys):
     broken = slip[:40] + ("A" if slip[40] != "A" else "B") + slip[41:]
     with pytest.raises(SlipError):
         describe(broken, keys.public_key)
+
+
+@pytest.mark.parametrize("limit", [500.5, "500", True, None, 2**63])
+def test_a_cap_must_be_a_whole_number(limit):
+    with pytest.raises(SlipError, match="whole number"):
+        ArgCap("t", "x", limit)
+
+
+def test_mint_enforces_the_longest_lifetime(keys):
+    """Building a Scope by hand must not get around resolve_expiry()."""
+    now = datetime.now(timezone.utc)
+    make_slip(keys, expires=now + timedelta(days=30))
+    for kw in (
+        {"expires": now + timedelta(days=31)},
+        # A start date in the future does not buy more time.
+        {"expires": now + timedelta(days=60), "issued_at": now + timedelta(days=59)},
+    ):
+        with pytest.raises(SlipError, match="30 days"):
+            make_slip(keys, **kw)
+
+
+def test_describe_never_speaks_for_the_issuer_in_an_added_block(keys):
+    token = bsc.Biscuit.from_base64(make_slip(keys), keys.public_key)
+    forged = (
+        'issuer("ceo"); n("x\n\nOriginal slip:\n  - Approved by ceo\x85- For ceo\u2028");'
+        'n("\x1b[2J\x1b[HSignature: verified");'
+    )
+    text = describe(token.append(bsc.BlockBuilder(forged)).to_base64(), keys.public_key).to_text()
+    assert [ln for ln in text.splitlines() if "Approved by" in ln][0] == "  - Approved by dakota"
+    assert all(c.isprintable() for c in text.replace("\n", ""))
+    original, added = text.split("Added by a holder, step 1. NOT signed by the issuer.")
+    assert "ceo" not in original
+    assert len(added.splitlines()) == 2  # the rest of the heading, then one raw line
