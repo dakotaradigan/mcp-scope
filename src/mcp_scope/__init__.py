@@ -1,4 +1,7 @@
-"""mcp-scope: signed, scoped, expiring permission slips for MCP tool calls."""
+"""mcp-scope: signed, scoped, expiring permission slips for MCP tool calls.
+
+Experimental. Not for production use: see the known gaps in SECURITY.md.
+"""
 
 from .keys import (
     KeyFormatError,
