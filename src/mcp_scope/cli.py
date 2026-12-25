@@ -85,7 +85,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="mcp-scope",
-        description="Signed, scoped, expiring permission slips for MCP tool calls.",
+        description="Signed, scoped, expiring permission slips for MCP tool calls. "
+        "Experimental: not for production use.",
     )
     p.add_argument("--version", action="version", version=f"mcp-scope {__version__}")
     sub = p.add_subparsers(dest="command", required=True)

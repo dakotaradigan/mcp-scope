@@ -1,6 +1,6 @@
 """The $600 demo: an agent with a $500 slip tries to overspend and is blocked.
 
-Run:  pip install 'mcp-scope[mcp]'  &&  python examples/flight_demo.py
+Run, from a clone:  pip install -e '.[mcp]'  &&  python examples/flight_demo.py
 
 Everything runs in one process: a real MCP server, a real MCP client, and
 throwaway keys. Nothing is sent over the network.

@@ -1,6 +1,7 @@
 # Security policy
 
-mcp-scope is pre-alpha. Do not rely on it to protect production systems yet.
+**mcp-scope is experimental. Do not use it in production.** It has had no outside
+security audit. The rules below are what the code aims for, not a guarantee.
 
 ## Reporting a problem
 

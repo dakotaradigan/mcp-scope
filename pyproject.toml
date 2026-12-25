@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mcp-scope"
 version = "0.1.0.dev0"
-description = "Signed, scoped, expiring permission slips for MCP tool calls, built on Biscuit tokens."
+description = "Experimental, not for production: signed, scoped, expiring permission slips for MCP tool calls, built on Biscuit tokens."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

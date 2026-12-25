@@ -2,6 +2,21 @@
 
 **Permission slips for AI agents on your MCP server.**
 
+> [!CAUTION]
+> **Experimental. Not for production use.** This is a learning project about
+> per-call authorization for MCP. Don't put it in front of real users, money or data.
+>
+> - **No outside security audit.** My own review of `main` found
+>   [three serious holes](https://github.com/dakotaradigan/mcp-scope/pull/7).
+>   Those are fixed, but assume there are more.
+> - **A stolen slip works** until it expires or you revoke it. Nothing ties a slip to its holder.
+> - **To revoke a slip early, you edit the server's config and restart it.**
+> - **Caps apply per call, not in total.** Four $500 bookings pass a $500 cap.
+> - **It relies on private MCP SDK internals**, so an SDK update can break it.
+> - **No releases.** The API and the slip format can change in any commit.
+>
+> [SECURITY.md](SECURITY.md) has the design rules and known gaps.
+
 Give an agent a signed slip that says which tools it may call, with which
 number ranges, on which server, until when, and who approved it.
 Your MCP server checks the slip on every tool call and blocks anything
@@ -21,9 +36,8 @@ BLOCKED cancel_all_bookings({})
         -> mcp-scope blocked this call: cancel_all_bookings is not allowed by this slip
 ```
 
-> Status: **pre-alpha.** The per-call check works with the official Python
-> MCP SDK (1.x `FastMCP` and 2.x `MCPServer`). A record of every slip, live
-> cancel and a separate slip desk are next. See [Roadmap](#roadmap).
+What works today: the per-call check, on the official Python MCP SDK (1.x
+`FastMCP` and 2.x `MCPServer`). What doesn't exist yet is in the [roadmap](#roadmap).
 
 ## How it fits together
 
@@ -37,7 +51,7 @@ The trade-off is the usual one for offline-verifiable tokens. Nothing phones
 home, so killing a slip early means telling the server about it, and a stolen
 slip works until it expires.
 
-## Add it to your server
+## Try it on a test server
 
 ```python
 from mcp.server.mcpserver import MCPServer  # mcp 1.x: from mcp.server.fastmcp import FastMCP
@@ -87,7 +101,7 @@ It must match the slip's `--server` character for character.
 ## Make a slip
 
 ```bash
-pip install "mcp-scope[mcp]"   # not on PyPI yet; for now:
+# Not on PyPI. This installs the current main branch.
 pip install "mcp-scope[mcp] @ git+https://github.com/dakotaradigan/mcp-scope"
 
 # 1. Make a key pair. The private key signs slips; keep it secret.
@@ -197,17 +211,18 @@ else, so the thing that mints slips and the thing that verifies them never share
 
 ## Roadmap
 
+Ideas in rough order, not promises. There are no dates, and finishing the list
+would not make this production-ready by itself.
+
 1. ✅ Package, CLI (`keygen`, `grant`, `inspect`), CI
 2. ✅ Per-call check and one-line add-on for the Python MCP SDK; server binding; argument ranges; the $600 demo
-3. Publish 0.1.0 to PyPI
-4. Records and live cancel: a list of every slip made, cancel without a restart, key rotation, and a refusal to start if the private key is on the server
-5. Slip desk: a separate service that checks who the agent is (through [WAG](https://claude.com/blog/workload-authorization-grant) or a sign-in service such as Okta), then signs a short-lived slip and records it. The signing key lives only there.
-6. First real user: the MCP server behind [Dakota's AI resume](https://github.com/dakotaradigan/AI_Resume)
-7. `narrow`: hand a smaller slip to another agent, with the full chain in the audit log
-8. Call counting (a narrowed slip counts against its parent's total)
-9. Bind each slip to its holder, so a stolen slip is useless on its own
+3. Records and live cancel: a list of every slip made, cancel without a restart, key rotation, and a refusal to start if the private key is on the server
+4. Slip desk: a separate service that checks who the agent is (through [WAG](https://claude.com/blog/workload-authorization-grant) or a sign-in service such as Okta), then signs a short-lived slip and records it. The signing key lives only there.
+5. `narrow`: hand a smaller slip to another agent, with the full chain in the audit log
+6. Call counting (a narrowed slip counts against its parent's total)
+7. Bind each slip to its holder, so a stolen slip is useless on its own
 
-Until milestone 9, a slip is a bearer token: whoever holds it can use it
+Until milestone 7, a slip is a bearer token: whoever holds it can use it
 until it expires. Keep slips short-lived and send them only over HTTPS.
 
 ## Related work
